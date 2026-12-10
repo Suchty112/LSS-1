@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Distance to marker
-// @version      1.0
+// @version      1.0.1
 // @description:de Berechnet die Distanz und Anfahrtsdauer von einer Wache zum Marker
 // @author       Crazycake
 // @match        https://www.leitstellenspiel.de/
@@ -11,6 +11,28 @@
 // @run-at document-idle
 // ==/UserScript==
 'use strict';
+
+// Wartet, bis ein Element im DOM vorhanden ist
+function waitFor(getter, timeout = 15000) {
+    return new Promise((resolve, reject) => {
+        const start = Date.now();
+        const timer = setInterval(() => {
+            const el = getter();
+            if (el) {
+                clearInterval(timer);
+                resolve(el);
+            } else if (Date.now() - start > timeout) {
+                clearInterval(timer);
+                reject(new Error("Distance to marker: Element nicht gefunden"));
+            }
+        }, 200);
+    });
+}
+
+const missionsOuter = await waitFor(() => document.getElementById("missions_outer"));
+const bottomRight = await waitFor(() => document.getElementsByClassName('leaflet-bottom leaflet-right')[0]);
+await waitFor(() => window.map && window.map.getCenter);
+const rowMainTemplate = missionsOuter.parentNode;
 
 let ccDtMLayerGroup = L.layerGroup().addTo(window.map);
 let ccDtMLayerGroupMarker = L.layerGroup().addTo(window.map);
@@ -29,7 +51,6 @@ async function callAPI() {
 
 
 //Button to open
-const map = document.getElementById("map");
 let startBtn = document.createElement('a');
 startBtn.classList.add("leaflet-bar", "leaflet-control", "leaflet-control-custom");
 startBtn.id = "ccDtM"
@@ -42,15 +63,10 @@ startBtn.style.justifyContent = "center";
 let span = document.createElement('span');
 span.classList.add("glyphicon", "glyphicon-road");
 startBtn.appendChild(span);
-const bottomRight = document.getElementsByClassName('leaflet-bottom leaflet-right')[0];
-const firstChild = bottomRight.firstChild;
-bottomRight.insertBefore(startBtn, firstChild);
+bottomRight.insertBefore(startBtn, bottomRight.firstChild);
 startBtn.addEventListener('click', toggleVisibility);
 
 //Dialog Element
-const rowMainTemplate = document.getElementById("row-main-template");
-const missionsOuter = document.getElementById("missions_outer");
-
 let configDiv = document.createElement("div");
 configDiv.classList.add("col-sm-4", "hidden");
 configDiv.id = "ccDtMconfigDiv";
@@ -59,7 +75,7 @@ configDiv.style.height = "560px";
 let select = document.createElement("select");
 select.id = "ccDtMSelect"
 select.addEventListener("change", function () {
-    if (this.options[this.selectedIndex].value === -1) {
+    if (this.options[this.selectedIndex].value === "-1") {
         document.getElementById("ccDtMmarkerBtn").disabled = true;
         document.getElementById("ccDtMmarkerBtn").classList.add("btn-danger");
         document.getElementById("ccDtMmarkerBtn").classList.remove("btn-success");
@@ -78,7 +94,7 @@ startOption.value = -1;
 select.appendChild(startOption);
 
 // Create an option for each building
-await aBuildings.forEach(element => {
+aBuildings.forEach(element => {
     let optionTag = document.createElement("option");
     optionTag.setAttribute("data-lat", element.latitude);
     optionTag.setAttribute("data-lon", element.longitude);
@@ -125,20 +141,19 @@ const marker = L.marker([window.map.getCenter().lat, window.map.getCenter().lng]
     draggable: 'true', zIndexOffset: 100
 }).addTo(ccDtMLayerGroupMarker);
 
-configDiv.appendChild(select);
-configDiv.appendChild(markerBtn);
 rowMainTemplate.insertBefore(configDiv, missionsOuter);
 
 
 function toggleVisibility() {
     if (!configDiv.classList.contains("hidden")) {
-        document.getElementById("missions_outer").classList.remove("hidden");
+        missionsOuter.classList.remove("hidden");
         configDiv.classList.add("hidden");
         ccDtMLayerGroup.clearLayers();
         ccDtMLayerGroupMarker.clearLayers();
     } else {
-        document.getElementById("missions_outer").classList.add("hidden");
+        missionsOuter.classList.add("hidden");
         configDiv.classList.remove("hidden");
+        marker.addTo(ccDtMLayerGroupMarker);
     }
 }
 
@@ -153,11 +168,7 @@ async function getRoute() {
     document.getElementById("ccDtMmarkerBtn").disabled = true;
     document.getElementById("ccDtMmarkerBtn").classList.remove("btn-success");
     document.getElementById("ccDtMmarkerBtn").classList.add("btn-info");
-    await fetch(`https://osrm.missionchief.com/viaroute?loc=${buildingLatLng.lat},${buildingLatLng.lng}&loc=${markerLatLng.lat},${markerLatLng.lng}&compression=false`, {
-        /*headers: {
-            'X-Thirdparty-Script': 'Crazycake Distance to Marker'
-        }*/
-    })
+    await fetch(`https://osrm.missionchief.com/viaroute?loc=${buildingLatLng.lat},${buildingLatLng.lng}&loc=${markerLatLng.lat},${markerLatLng.lng}&compression=false`)
         .then(data => data.json())
         .then(data => {
             if (data.status === 200) {
